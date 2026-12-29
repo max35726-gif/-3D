@@ -1,0 +1,1176 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0f17">
+<title>3D Симулятор БПЛА — Політ над картою</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0b0f17;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #fff;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+  /* Rotate warning for portrait */
+  #rotateNotice {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(11, 15, 23, 0.96);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+  }
+  @media (orientation: portrait) and (max-width: 900px) {
+    #rotateNotice {
+      display: flex;
+    }
+  }
+  #rotateNotice .icon {
+    font-size: 48px;
+    margin-bottom: 12px;
+    animation: tiltPhone 1.8s infinite ease-in-out;
+  }
+  @keyframes tiltPhone {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(-90deg); }
+  }
+
+  /* Main Menu Overlay */
+  #mainMenu {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, rgba(11,15,23,0.28) 0%, rgba(11,15,23,0.72) 100%);
+    backdrop-filter: blur(2px);
+    transition: opacity 0.3s ease;
+  }
+  #mainMenu.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .menu-title {
+    font-size: clamp(22px, 4vw, 36px);
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+    text-shadow: 0 4px 16px rgba(0,0,0,0.8);
+  }
+  .drone-cards {
+    display: flex;
+    gap: 14px;
+    margin-bottom: 22px;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 0 16px;
+  }
+  .drone-card {
+    background: rgba(20, 28, 42, 0.85);
+    border: 2px solid rgba(255,255,255,0.16);
+    border-radius: 14px;
+    padding: 12px 16px;
+    width: 175px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    text-align: left;
+  }
+  .drone-card:hover {
+    border-color: rgba(250, 204, 21, 0.6);
+    transform: translateY(-2px);
+  }
+  .drone-card.active {
+    border-color: #facc15;
+    background: rgba(36, 48, 70, 0.94);
+    box-shadow: 0 0 20px rgba(250, 204, 21, 0.28);
+  }
+  .drone-card h3 {
+    font-size: 15px;
+    color: #facc15;
+    margin-bottom: 6px;
+  }
+  .drone-stat {
+    font-size: 12px;
+    color: #cbd5e1;
+    margin-top: 3px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .play-btn {
+    background: linear-gradient(135deg, #facc15 0%, #eab308 100%);
+    color: #0f172a;
+    border: none;
+    border-radius: 14px;
+    padding: 14px 48px;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow: 0 8px 25px rgba(234, 179, 8, 0.45);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .play-btn:active {
+    transform: scale(0.96);
+  }
+
+  /* HUD Elements */
+  #hud {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    display: none;
+  }
+  #hud.active {
+    display: block;
+  }
+  /* Top Left: Oblast & Altitude */
+  #topLeftInfo {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 10px;
+    padding: 8px 14px;
+    backdrop-filter: blur(4px);
+  }
+  #oblastLabel {
+    font-size: 15px;
+    font-weight: 700;
+    color: #facc15;
+  }
+  #altLabel {
+    font-size: 13px;
+    color: #e2e8f0;
+    margin-top: 2px;
+  }
+
+  /* Top Center: FPS */
+  #fpsBox {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #4ade80;
+    letter-spacing: 0.5px;
+  }
+
+  /* Top Right: Compact Detailed Ukraine Alert Map */
+  #minimapWrap {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    width: 185px;
+    height: 128px;
+    background: rgba(11, 15, 23, 0.88);
+    border: 1.5px solid rgba(255,255,255,0.2);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+  }
+  #minimapCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Bottom Telemetry Bar */
+  #bottomBar {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 16px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 10px;
+    padding: 6px 18px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tele-item span {
+    color: #94a3b8;
+    margin-right: 4px;
+  }
+  .tele-item b {
+    color: #f8fafc;
+  }
+
+  /* Round Touch Joystick */
+  #joystickZone {
+    position: absolute;
+    bottom: 22px;
+    left: 24px;
+    width: 116px;
+    height: 116px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #joystickKnob {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fef08a, #eab308);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    transform: translate(0px, 0px);
+    pointer-events: none;
+  }
+
+  /* Game Over Modal */
+  #gameOverModal {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(11, 15, 23, 0.84);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+  }
+  #gameOverModal.active {
+    display: flex;
+  }
+  #gameOverTitle {
+    font-size: 30px;
+    font-weight: 800;
+    color: #ef4444;
+    margin-bottom: 8px;
+  }
+  #gameOverReason {
+    font-size: 16px;
+    color: #cbd5e1;
+    margin-bottom: 20px;
+  }
+  .restart-btn {
+    background: #facc15;
+    color: #0f172a;
+    border: none;
+    border-radius: 12px;
+    padding: 12px 32px;
+    font-size: 17px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<div id="rotateNotice">
+  <div class="icon">📱</div>
+  <h2>Поверніть екран горизонтально</h2>
+  <p style="color:#94a3b8;margin-top:6px;">Гра працює в альбомному режимі</p>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- Transparent Main Menu over Live 3D World -->
+<div id="mainMenu">
+  <div class="menu-title">Симулятор БПЛА 3D</div>
+  <div class="drone-cards" id="droneSelector">
+    <div class="drone-card active" data-index="0">
+      <h3>Герань-2 (Стандарт)</h3>
+      <div class="drone-stat"><span>Швидкість:</span><b>185 км/год</b></div>
+      <div class="drone-stat"><span>Маневр:</span><b>Середній</b></div>
+      <div class="drone-stat"><span>Міцність:</span><b>100%</b></div>
+    </div>
+    <div class="drone-card" data-index="1">
+      <h3>Гарпія-А1 (Швидкий)</h3>
+      <div class="drone-stat"><span>Швидкість:</span><b>235 км/год</b></div>
+      <div class="drone-stat"><span>Маневр:</span><b>Високий</b></div>
+      <div class="drone-stat"><span>Міцність:</span><b>80%</b></div>
+    </div>
+    <div class="drone-card" data-index="2">
+      <h3>Шахед-238 (Реактивний)</h3>
+      <div class="drone-stat"><span>Швидкість:</span><b>310 км/год</b></div>
+      <div class="drone-stat"><span>Маневр:</span><b>Плавний</b></div>
+      <div class="drone-stat"><span>Міцність:</span><b>125%</b></div>
+    </div>
+  </div>
+  <button class="play-btn" id="playBtn">Грати</button>
+</div>
+
+<!-- In-game HUD -->
+<div id="hud">
+  <div id="topLeftInfo">
+    <div id="oblastLabel">Київська область</div>
+    <div id="altLabel">Висота: 180 м</div>
+  </div>
+
+  <div id="fpsBox">FPS: 60</div>
+
+  <div id="minimapWrap">
+    <canvas id="minimapCanvas" width="370" height="256"></canvas>
+  </div>
+
+  <div id="joystickZone">
+    <div id="joystickKnob"></div>
+  </div>
+
+  <div id="bottomBar">
+    <div class="tele-item"><span>Швидкість:</span><b id="speedVal">185 км/год</b></div>
+    <div class="tele-item"><span>Міцність:</span><b id="hpVal" style="color:#4ade80;">100%</b></div>
+    <div class="tele-item"><span>Дистанція:</span><b id="distVal">0.0 км</b></div>
+  </div>
+</div>
+
+<!-- Game Over Screen -->
+<div id="gameOverModal">
+  <div id="gameOverTitle">АПАРАТ ЗНИЩЕНО</div>
+  <div id="gameOverReason">Зіткнення з будівлею</div>
+  <button class="restart-btn" id="restartBtn">В головне меню</button>
+</div>
+
+<script>
+// Minimal embedded WebGL / Canvas 3D engine with procedural textures (100% offline, zero external dependencies)
+(function() {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const miniCanvas = document.getElementById('minimapCanvas');
+  const mctx = miniCanvas.getContext('2d');
+
+  let W = canvas.width = window.innerWidth;
+  let H = canvas.height = window.innerHeight;
+  window.addEventListener('resize', () => {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  });
+
+  // Oblasts polygons normalized (0..1) matching Ukraine map silhouette
+  const OBLASTS = [
+    { name: "Волинська", pts: [[0.10,0.12],[0.19,0.10],[0.21,0.23],[0.12,0.25]] },
+    { name: "Рівненська", pts: [[0.19,0.10],[0.29,0.11],[0.28,0.26],[0.21,0.23]] },
+    { name: "Львівська", pts: [[0.06,0.26],[0.15,0.25],[0.16,0.39],[0.07,0.40]] },
+    { name: "Тернопільська", pts: [[0.15,0.27],[0.22,0.27],[0.22,0.42],[0.16,0.41]] },
+    { name: "Закарпатська", pts: [[0.02,0.43],[0.09,0.41],[0.11,0.52],[0.03,0.52]] },
+    { name: "Івано-Франківська", pts: [[0.09,0.41],[0.16,0.41],[0.16,0.53],[0.11,0.52]] },
+    { name: "Чернівецька", pts: [[0.16,0.48],[0.25,0.48],[0.25,0.55],[0.16,0.54]] },
+    { name: "Хмельницька", pts: [[0.22,0.26],[0.29,0.26],[0.29,0.44],[0.22,0.43]] },
+    { name: "Житомирська", pts: [[0.29,0.13],[0.40,0.14],[0.39,0.33],[0.29,0.31]] },
+    { name: "Вінницька", pts: [[0.29,0.35],[0.41,0.36],[0.41,0.50],[0.29,0.48]] },
+    { name: "Київська", pts: [[0.40,0.15],[0.50,0.17],[0.49,0.36],[0.39,0.34]] },
+    { name: "Чернігівська", pts: [[0.46,0.05],[0.60,0.06],[0.58,0.24],[0.48,0.22]] },
+    { name: "Черкаська", pts: [[0.41,0.34],[0.54,0.33],[0.54,0.45],[0.41,0.45]] },
+    { name: "Сумська", pts: [[0.59,0.08],[0.70,0.14],[0.68,0.29],[0.58,0.25]] },
+    { name: "Полтавська", pts: [[0.53,0.25],[0.68,0.27],[0.67,0.41],[0.53,0.40]] },
+    { name: "Кіровоградська", pts: [[0.42,0.45],[0.59,0.44],[0.59,0.55],[0.42,0.54]] },
+    { name: "Одеська", pts: [[0.33,0.53],[0.45,0.54],[0.41,0.78],[0.31,0.75]] },
+    { name: "Миколаївська", pts: [[0.45,0.54],[0.57,0.55],[0.56,0.68],[0.44,0.67]] },
+    { name: "Херсонська", pts: [[0.54,0.66],[0.68,0.66],[0.67,0.79],[0.52,0.77]] },
+    { name: "Дніпропетровська", pts: [[0.59,0.41],[0.74,0.42],[0.73,0.56],[0.59,0.55]] },
+    { name: "Харківська", pts: [[0.68,0.26],[0.83,0.28],[0.81,0.43],[0.68,0.41]] },
+    { name: "Запорізька", pts: [[0.66,0.56],[0.79,0.56],[0.77,0.70],[0.65,0.69]] },
+    { name: "Луганська", pts: [[0.82,0.32],[0.94,0.35],[0.92,0.51],[0.81,0.49]] },
+    { name: "Донецька", pts: [[0.76,0.45],[0.88,0.48],[0.85,0.64],[0.75,0.62]] },
+    { name: "А. Р. Крим", crimea: true, pts: [[0.55,0.81],[0.72,0.82],[0.76,0.92],[0.58,0.95]] }
+  ];
+
+  function pointInPoly(px, py, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i][0], yi = pts[i][1];
+      const xj = pts[j][0], yj = pts[j][1];
+      const intersect = ((yi > py) !== (yj > py)) &&
+        (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-6) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  // Drone Models Config
+  const DRONE_TYPES = [
+    { name: "Герань-2", speed: 185, turnSpeed: 1.65, maxHp: 100, color: "#cbd5e1", wingSpan: 2.6 },
+    { name: "Гарпія-А1", speed: 235, turnSpeed: 2.15, maxHp: 80, color: "#94a3b8", wingSpan: 2.2 },
+    { name: "Шахед-238", speed: 310, turnSpeed: 1.35, maxHp: 125, color: "#1e293b", wingSpan: 2.4 }
+  ];
+
+  let selectedDroneIdx = 0;
+  let gameState = "MENU"; // MENU, PLAYING, GAMEOVER
+
+  // World Constants
+  const WORLD_SIZE = 12000;
+  const SEA_Z_START = 3200;
+
+  // Player State
+  const player = {
+    x: 0,
+    y: 180,
+    z: -800,
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    speed: 185,
+    hp: 100,
+    maxHp: 100,
+    distance: 0
+  };
+
+  // World Objects: Cities, Villages, Sea Ships, Sparse Air Defense, Interceptors
+  const structures = []; // {x, z, w, d, h, type: 'city'|'village'|'ship'|'tree', roofColor, wallColor}
+  const aaSites = [];    // Sparse AA
+  const tracers = [];
+  const particles = [];
+  let fighter = null;
+
+  function seededRandom(seed) {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return function() {
+      s = s * 16807 % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  function generateWorld() {
+    structures.length = 0;
+    aaSites.length = 0;
+    tracers.length = 0;
+    particles.length = 0;
+    const rand = seededRandom(202612);
+
+    // 1. Cities (High-rise clusters with detailed textures)
+    const cityCenters = [
+      { x: 0, z: -200 },
+      { x: -1800, z: -1500 },
+      { x: 2100, z: -1200 },
+      { x: -1200, z: 1600 },
+      { x: 1800, z: 1400 },
+      { x: 200, z: 2400 }
+    ];
+    cityCenters.forEach(c => {
+      for (let i = 0; i < 26; i++) {
+        const bx = c.x + (rand() - 0.5) * 950;
+        const bz = c.z + (rand() - 0.5) * 950;
+        const bw = 42 + rand() * 48;
+        const bd = 42 + rand() * 48;
+        const bh = 85 + rand() * 190;
+        structures.push({
+          x: bx, z: bz, w: bw, d: bd, h: bh,
+          type: 'city',
+          wallColor: rand() > 0.5 ? '#64748b' : '#78716c',
+          roofColor: '#334155'
+        });
+      }
+    });
+
+    // 2. Ukrainian Villages (Cottages, pitched roofs, trees)
+    const villageCenters = [
+      { x: -750, z: -600 },
+      { x: 850, z: -700 },
+      { x: -2400, z: 300 },
+      { x: 2600, z: 200 },
+      { x: -500, z: 1100 },
+      { x: 950, z: 1950 },
+      { x: -1900, z: 2400 }
+    ];
+    villageCenters.forEach(v => {
+      for (let i = 0; i < 22; i++) {
+        const hx = v.x + (rand() - 0.5) * 780;
+        const hz = v.z + (rand() - 0.5) * 780;
+        structures.push({
+          x: hx, z: hz, w: 28, d: 22, h: 18,
+          type: 'village',
+          wallColor: '#f1f5f9',
+          roofColor: rand() > 0.4 ? '#b91c1c' : '#92400e'
+        });
+        // Garden trees
+        structures.push({
+          x: hx + 26, z: hz + 14, w: 12, d: 12, h: 24,
+          type: 'tree',
+          wallColor: '#5c4033',
+          roofColor: '#15803d'
+        });
+      }
+    });
+
+    // 3. Naval Ships in the Sea (z > SEA_Z_START)
+    for (let i = 0; i < 9; i++) {
+      const sx = -3200 + i * 800 + (rand() - 0.5) * 300;
+      const sz = SEA_Z_START + 550 + rand() * 1900;
+      structures.push({
+        x: sx, z: sz, w: 46, d: 185, h: 48,
+        type: 'ship',
+        vx: (rand() > 0.5 ? 1 : -1) * (14 + rand() * 10),
+        wallColor: '#475569',
+        roofColor: '#1e293b'
+      });
+    }
+
+    // 4. Very Sparse Air Defense (only 4 distant units on the whole map)
+    const aaCoords = [
+      { x: -900, z: 300 },
+      { x: 1300, z: -400 },
+      { x: -400, z: 2100 },
+      { x: 1600, z: 2200 }
+    ];
+    aaCoords.forEach(pt => {
+      aaSites.push({ x: pt.x, z: pt.z, cooldown: 2.5 + rand() * 2 });
+    });
+
+    // 5. Interceptor Fighter Jet
+    fighter = {
+      x: -1400,
+      y: 260,
+      z: -1800,
+      yaw: 0.4,
+      speed: 255,
+      fireCooldown: 2.0
+    };
+  }
+
+  // Menu Interaction
+  const droneCards = document.querySelectorAll('.drone-card');
+  droneCards.forEach(card => {
+    card.addEventListener('click', () => {
+      droneCards.forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      selectedDroneIdx = parseInt(card.dataset.index, 10);
+    });
+  });
+
+  function startGame() {
+    const spec = DRONE_TYPES[selectedDroneIdx];
+    player.x = 0;
+    player.y = 190;
+    player.z = -900;
+    player.yaw = 0;
+    player.pitch = 0;
+    player.roll = 0;
+    player.speed = spec.speed;
+    player.hp = spec.maxHp;
+    player.maxHp = spec.maxHp;
+    player.distance = 0;
+
+    generateWorld();
+    gameState = "PLAYING";
+    document.getElementById('mainMenu').classList.add('hidden');
+    document.getElementById('gameOverModal').classList.remove('active');
+    document.getElementById('hud').classList.add('active');
+  }
+
+  document.getElementById('playBtn').addEventListener('click', startGame);
+  document.getElementById('restartBtn').addEventListener('click', () => {
+    gameState = "MENU";
+    document.getElementById('gameOverModal').classList.remove('active');
+    document.getElementById('hud').classList.remove('active');
+    document.getElementById('mainMenu').classList.remove('hidden');
+  });
+
+  // Round Touch Joystick + Keyboard Controls
+  const joyZone = document.getElementById('joystickZone');
+  const joyKnob = document.getElementById('joystickKnob');
+  const joyInput = { x: 0, y: 0, active: false };
+  const keys = {};
+
+  window.addEventListener('keydown', e => { keys[e.code] = true; });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+  function updateJoystick(clientX, clientY) {
+    const rect = joyZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width * 0.36;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    joyInput.x = dx / maxR;
+    joyInput.y = dy / maxR;
+  }
+
+  joyZone.addEventListener('pointerdown', e => {
+    joyInput.active = true;
+    joyZone.setPointerCapture(e.pointerId);
+    updateJoystick(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointermove', e => {
+    if (!joyInput.active) return;
+    updateJoystick(e.clientX, e.clientY);
+  });
+  function resetJoystick() {
+    joyInput.active = false;
+    joyInput.x = 0;
+    joyInput.y = 0;
+    joyKnob.style.transform = `translate(0px, 0px)`;
+  }
+  joyZone.addEventListener('pointerup', resetJoystick);
+  joyZone.addEventListener('pointercancel', resetJoystick);
+
+  // Explosion & Smoke Particles
+  function spawnExplosion(x, y, z, count, isBig) {
+    for (let i = 0; i < count; i++) {
+      const isSpark = i % 2 === 0;
+      particles.push({
+        x, y, z,
+        vx: (Math.random() - 0.5) * (isBig ? 140 : 60),
+        vy: Math.random() * (isBig ? 110 : 45) + 10,
+        vz: (Math.random() - 0.5) * (isBig ? 140 : 60),
+        life: 1.0,
+        decay: isSpark ? (1.4 + Math.random()) : (0.5 + Math.random() * 0.4),
+        size: isSpark ? (3 + Math.random() * 4) : (10 + Math.random() * 14),
+        color: isSpark ? (Math.random() > 0.3 ? '#facc15' : '#f97316') : '#1e293b'
+      });
+    }
+  }
+
+  function triggerCrash(reason) {
+    if (gameState !== "PLAYING") return;
+    spawnExplosion(player.x, player.y, player.z, 65, true);
+    gameState = "GAMEOVER";
+    document.getElementById('gameOverReason').textContent = reason;
+    document.getElementById('gameOverModal').classList.add('active');
+  }
+
+  // 3D Projection Helper
+  function project3D(wx, wy, wz, cam) {
+    const dx = wx - cam.x;
+    const dy = wy - cam.y;
+    const dz = wz - cam.z;
+
+    const cosY = Math.cos(-cam.yaw);
+    const sinY = Math.sin(-cam.yaw);
+    const rx = dx * cosY - dz * sinY;
+    const rz = dx * sinY + dz * cosY;
+
+    const cosP = Math.cos(-cam.pitch);
+    const sinP = Math.sin(-cam.pitch);
+    const ry = dy * cosP - rz * sinP;
+    const fz = dy * sinP + rz * cosP;
+
+    if (fz <= 8) return null;
+    const fov = Math.min(W, H) * 0.85;
+    const scale = fov / fz;
+    return {
+      sx: W * 0.5 + rx * scale,
+      sy: H * 0.5 - ry * scale,
+      scale,
+      depth: fz
+    };
+  }
+
+  // Draw Minimap with Ukraine Oblasts, Yellow Alert on current oblast & Shahed icon
+  function renderMinimap(normX, normY, activeOblastName) {
+    const mw = miniCanvas.width;
+    const mh = miniCanvas.height;
+    mctx.clearRect(0, 0, mw, mh);
+
+    mctx.fillStyle = '#0b0f17';
+    mctx.fillRect(0, 0, mw, mh);
+
+    OBLASTS.forEach(ob => {
+      const isCurrent = ob.name === activeOblastName;
+      mctx.beginPath();
+      ob.pts.forEach((p, idx) => {
+        const px = p[0] * mw;
+        const py = p[1] * mh;
+        if (idx === 0) mctx.moveTo(px, py);
+        else mctx.lineTo(px, py);
+      });
+      mctx.closePath();
+
+      if (isCurrent) {
+        mctx.fillStyle = 'rgba(250, 204, 21, 0.78)'; // Yellow air alert level
+      } else if (ob.crimea) {
+        mctx.fillStyle = '#b91c1c';
+      } else {
+        mctx.fillStyle = '#2d3748';
+      }
+      mctx.fill();
+      mctx.lineWidth = 1.4;
+      mctx.strokeStyle = '#0f172a';
+      mctx.stroke();
+
+      // Oblast label
+      let cx = 0, cy = 0;
+      ob.pts.forEach(p => { cx += p[0]; cy += p[1]; });
+      cx = (cx / ob.pts.length) * mw;
+      cy = (cy / ob.pts.length) * mh;
+      mctx.fillStyle = isCurrent ? '#0f172a' : '#e2e8f0';
+      mctx.font = 'bold 9px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.fillText(ob.name, cx, cy);
+    });
+
+    // Shahed Delta Icon instead of simple dot
+    const dx = Math.max(12, Math.min(mw - 12, normX * mw));
+    const dy = Math.max(12, Math.min(mh - 12, normY * mh));
+    mctx.save();
+    mctx.translate(dx, dy);
+    mctx.rotate(player.yaw);
+
+    // Glow
+    mctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+    mctx.beginPath();
+    mctx.arc(0, 0, 14, 0, Math.PI * 2);
+    mctx.fill();
+
+    // Delta drone silhouette
+    mctx.fillStyle = '#ef4444';
+    mctx.strokeStyle = '#ffffff';
+    mctx.lineWidth = 1.5;
+    mctx.beginPath();
+    mctx.moveTo(0, -11);
+    mctx.lineTo(9, 8);
+    mctx.lineTo(0, 4);
+    mctx.lineTo(-9, 8);
+    mctx.closePath();
+    mctx.fill();
+    mctx.stroke();
+    mctx.restore();
+  }
+
+  // Main Simulation & Render Loop
+  let lastTime = performance.now();
+  let fpsTimer = 0;
+  let fpsFrames = 0;
+  let menuAngle = 0;
+
+  generateWorld();
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    // FPS Counter
+    fpsFrames++;
+    fpsTimer += dt;
+    if (fpsTimer >= 0.4) {
+      const fps = Math.round(fpsFrames / fpsTimer);
+      document.getElementById('fpsBox').textContent = `FPS: ${fps}`;
+      fpsFrames = 0;
+      fpsTimer = 0;
+    }
+
+    const spec = DRONE_TYPES[selectedDroneIdx];
+
+    if (gameState === "MENU") {
+      menuAngle += dt * 0.25;
+      player.x = Math.sin(menuAngle) * 650;
+      player.z = Math.cos(menuAngle) * 650;
+      player.y = 220;
+      player.yaw = menuAngle + Math.PI;
+      player.pitch = -0.12;
+      player.roll = Math.sin(menuAngle) * 0.1;
+    } else if (gameState === "PLAYING") {
+      // Combine joystick & keyboard
+      let turnInput = joyInput.x;
+      let pitchInput = -joyInput.y;
+      if (keys['ArrowLeft'] || keys['KeyA']) turnInput = -1;
+      if (keys['ArrowRight'] || keys['KeyD']) turnInput = 1;
+      if (keys['ArrowUp'] || keys['KeyW']) pitchInput = 1;
+      if (keys['ArrowDown'] || keys['KeyS']) pitchInput = -1;
+
+      player.yaw += turnInput * spec.turnSpeed * dt;
+      player.roll += (turnInput * 0.65 - player.roll) * 6 * dt;
+      player.pitch += (pitchInput * 0.48 - player.pitch) * 5 * dt;
+
+      const forwardSpeed = spec.speed * 0.65;
+      player.x += Math.sin(player.yaw) * Math.cos(player.pitch) * forwardSpeed * dt;
+      player.z += Math.cos(player.yaw) * Math.cos(player.pitch) * forwardSpeed * dt;
+      player.y += Math.sin(player.pitch) * forwardSpeed * dt;
+      player.distance += (forwardSpeed * dt) / 1000;
+
+      // Wrap around world edges smoothly
+      if (player.x > WORLD_SIZE * 0.5) player.x = -WORLD_SIZE * 0.5;
+      if (player.x < -WORLD_SIZE * 0.5) player.x = WORLD_SIZE * 0.5;
+      if (player.z > WORLD_SIZE * 0.5) player.z = -WORLD_SIZE * 0.5;
+      if (player.z < -WORLD_SIZE * 0.5) player.z = WORLD_SIZE * 0.5;
+
+      // Ground / Water Impact
+      if (player.y <= 4) {
+        player.y = 4;
+        triggerCrash(player.z > SEA_Z_START ? "Падіння у воду" : "Зіткнення із землею");
+      }
+
+      // Smoke trail when damaged
+      if (player.hp < player.maxHp * 0.65 && Math.random() < 0.45) {
+        spawnExplosion(player.x, player.y, player.z, 1, false);
+      }
+
+      // Update ships & check building/ship collisions
+      for (let i = 0; i < structures.length; i++) {
+        const s = structures[i];
+        if (s.type === 'ship') {
+          s.x += s.vx * dt;
+          if (s.x > 4500) s.x = -4500;
+          if (s.x < -4500) s.x = 4500;
+        }
+        const hw = s.w * 0.55 + 4;
+        const hd = s.d * 0.55 + 4;
+        if (Math.abs(player.x - s.x) < hw && Math.abs(player.z - s.z) < hd && player.y <= s.h + 3) {
+          if (s.type === 'ship') triggerCrash("Пряме влучання у військовий корабель!");
+          else if (s.type === 'village') triggerCrash("Зіткнення із сільською хатою");
+          else if (s.type === 'tree') triggerCrash("Зіткнення з деревом");
+          else triggerCrash("Таран міської будівлі!");
+          break;
+        }
+      }
+
+      // Sparse AA firing
+      aaSites.forEach(aa => {
+        const dist = Math.hypot(player.x - aa.x, player.z - aa.z);
+        if (dist < 1400) {
+          aa.cooldown -= dt;
+          if (aa.cooldown <= 0) {
+            aa.cooldown = 3.2;
+            const t = dist / 420;
+            const aimX = player.x + Math.sin(player.yaw) * forwardSpeed * t * 0.6 + (Math.random() - 0.5) * 90;
+            const aimY = player.y + (Math.random() - 0.5) * 55;
+            const aimZ = player.z + Math.cos(player.yaw) * forwardSpeed * t * 0.6 + (Math.random() - 0.5) * 90;
+            const len = Math.hypot(aimX - aa.x, aimY - 10, aimZ - aa.z) || 1;
+            tracers.push({
+              x: aa.x, y: 12, z: aa.z,
+              vx: ((aimX - aa.x) / len) * 440,
+              vy: ((aimY - 12) / len) * 440,
+              vz: ((aimZ - aa.z) / len) * 440,
+              life: 2.5
+            });
+          }
+        }
+      });
+
+      // Fighter Jet Pursuit
+      if (fighter) {
+        const dx = player.x - fighter.x;
+        const dz = player.z - fighter.z;
+        const desiredYaw = Math.atan2(dx, dz);
+        let diff = desiredYaw - fighter.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        fighter.yaw += Math.sign(diff) * Math.min(Math.abs(diff), 0.85 * dt);
+        fighter.y += ((player.y + 35) - fighter.y) * 0.8 * dt;
+        fighter.x += Math.sin(fighter.yaw) * fighter.speed * 0.68 * dt;
+        fighter.z += Math.cos(fighter.yaw) * fighter.speed * 0.68 * dt;
+
+        const fDist = Math.hypot(dx, dz);
+        if (fDist < 950 && Math.abs(diff) < 0.35) {
+          fighter.fireCooldown -= dt;
+          if (fighter.fireCooldown <= 0) {
+            fighter.fireCooldown = 2.4;
+            const len = Math.hypot(dx, player.y - fighter.y, dz) || 1;
+            tracers.push({
+              x: fighter.x, y: fighter.y, z: fighter.z,
+              vx: (dx / len) * 500 + (Math.random() - 0.5) * 35,
+              vy: ((player.y - fighter.y) / len) * 500 + (Math.random() - 0.5) * 35,
+              vz: (dz / len) * 500 + (Math.random() - 0.5) * 35,
+              life: 1.8
+            });
+          }
+        }
+      }
+
+      // Update Tracers
+      for (let i = tracers.length - 1; i >= 0; i--) {
+        const tr = tracers[i];
+        tr.x += tr.vx * dt;
+        tr.y += tr.vy * dt;
+        tr.z += tr.vz * dt;
+        tr.life -= dt;
+        if (Math.hypot(tr.x - player.x, tr.y - player.y, tr.z - player.z) < 16) {
+          player.hp -= 20;
+          spawnExplosion(player.x, player.y, player.z, 18, false);
+          tracers.splice(i, 1);
+          if (player.hp <= 0) {
+            player.hp = 0;
+            triggerCrash("Збито вогнем ППО / авіації");
+          }
+          continue;
+        }
+        if (tr.life <= 0) tracers.splice(i, 1);
+      }
+    }
+
+    // Update Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.life -= p.decay * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Dynamic Lighting & Sky Gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.65);
+    skyGrad.addColorStop(0, '#1e3a8a');
+    skyGrad.addColorStop(0.55, '#3b82f6');
+    skyGrad.addColorStop(1, '#bae6fd');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Camera behind drone
+    const camDist = 42;
+    const cam = {
+      x: player.x - Math.sin(player.yaw) * camDist,
+      y: player.y + 12 - Math.sin(player.pitch) * 16,
+      z: player.z - Math.cos(player.yaw) * camDist,
+      yaw: player.yaw,
+      pitch: player.pitch * 0.65 - 0.08
+    };
+
+    // Horizon & Ground / Sea Rendering
+    const horizonY = H * 0.5 + cam.pitch * H * 0.85;
+    const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+    if (player.z > SEA_Z_START - 400) {
+      groundGrad.addColorStop(0, '#0284c7');
+      groundGrad.addColorStop(1, '#0c4a6e');
+    } else {
+      groundGrad.addColorStop(0, '#4d7c0f');
+      groundGrad.addColorStop(0.4, '#3f6212');
+      groundGrad.addColorStop(1, '#1a2e05');
+    }
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, Math.max(0, horizonY), W, H);
+
+    // Textured Field Grid & Roads on Ground
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.lineWidth = 1;
+    const gridStep = 400;
+    const startGx = Math.floor((cam.x - 2800) / gridStep) * gridStep;
+    const startGz = Math.floor((cam.z - 2800) / gridStep) * gridStep;
+    for (let gx = startGx; gx <= cam.x + 2800; gx += gridStep) {
+      const p1 = project3D(gx, 0, Math.max(-WORLD_SIZE, cam.z - 2800), cam);
+      const p2 = project3D(gx, 0, Math.min(SEA_Z_START, cam.z + 2800), cam);
+      if (p1 && p2) {
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.stroke();
+      }
+    }
+
+    // Sort visible structures back-to-front (Painter's Algorithm)
+    const renderList = [];
+    for (let i = 0; i < structures.length; i++) {
+      const s = structures[i];
+      const dist = Math.hypot(s.x - cam.x, s.z - cam.z);
+      if (dist < 3600) {
+        renderList.push({ obj: s, dist });
+      }
+    }
+    renderList.sort((a, b) => b.dist - a.dist);
+
+    // Draw Buildings, Villages, Trees & Ships with Shadows and Windows
+    renderList.forEach(item => {
+      const s = item.obj;
+      const base = project3D(s.x, 0, s.z, cam);
+      const top = project3D(s.x, s.h, s.z, cam);
+      if (!base || !top) return;
+
+      const bw = Math.max(3, s.w * base.scale);
+      const bh = Math.max(3, base.sy - top.sy);
+
+      // Dynamic ground shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(base.sx - bw * 0.4, base.sy - bw * 0.15, bw * 1.15, bw * 0.35);
+
+      if (s.type === 'tree') {
+        ctx.fillStyle = '#5c4033';
+        ctx.fillRect(base.sx - bw * 0.15, base.sy - bh * 0.4, bw * 0.3, bh * 0.4);
+        ctx.fillStyle = '#15803d';
+        ctx.beginPath();
+        ctx.arc(base.sx, base.sy - bh * 0.65, bw * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (s.type === 'ship') {
+        // Ship Hull
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(base.sx - bw * 0.5, base.sy - bh * 0.45, bw, bh * 0.45);
+        // Superstructure bridge
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(base.sx - bw * 0.25, base.sy - bh, bw * 0.5, bh * 0.55);
+      } else if (s.type === 'village') {
+        // Cottage walls + pitched roof
+        ctx.fillStyle = s.wallColor;
+        ctx.fillRect(base.sx - bw * 0.5, base.sy - bh * 0.6, bw, bh * 0.6);
+        ctx.fillStyle = s.roofColor;
+        ctx.beginPath();
+        ctx.moveTo(base.sx - bw * 0.58, base.sy - bh * 0.6);
+        ctx.lineTo(base.sx, base.sy - bh);
+        ctx.lineTo(base.sx + bw * 0.58, base.sy - bh * 0.6);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // City Building with lit/dark window texture
+        ctx.fillStyle = s.wallColor;
+        ctx.fillRect(base.sx - bw * 0.5, base.sy - bh, bw, bh);
+        // Lit side face shading
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(base.sx - bw * 0.5, base.sy - bh, bw * 0.35, bh);
+        // Roof
+        ctx.fillStyle = s.roofColor;
+        ctx.fillRect(base.sx - bw * 0.5, base.sy - bh - 3, bw, 4);
+
+        if (bw > 10 && bh > 16) {
+          ctx.fillStyle = 'rgba(254, 240, 138, 0.42)';
+          const cols = Math.min(5, Math.floor(bw / 6));
+          const rows = Math.min(8, Math.floor(bh / 10));
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const wx = base.sx - bw * 0.38 + c * (bw * 0.76 / cols);
+              const wy = base.sy - bh * 0.88 + r * (bh * 0.8 / rows);
+              ctx.fillRect(wx, wy, Math.max(1.5, bw * 0.1), Math.max(2, bh * 0.05));
+            }
+          }
+        }
+      }
+    });
+
+    // Draw Interceptor Fighter Jet
+    if (fighter) {
+      const fp = project3D(fighter.x, fighter.y, fighter.z, cam);
+      if (fp) {
+        const sz = Math.max(6, 18 * fp.scale);
+        ctx.save();
+        ctx.translate(fp.sx, fp.sy);
+        ctx.fillStyle = '#475569';
+        ctx.beginPath();
+        ctx.moveTo(0, -sz * 0.5);
+        ctx.lineTo(sz * 1.4, sz * 0.2);
+        ctx.lineTo(0, sz * 0.3);
+        ctx.lineTo(-sz * 1.4, sz * 0.2);
+        ctx.closePath();
+        ctx.fill();
+        // Afterburner glow
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(0, sz * 0.25, sz * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Draw AA Tracers
+    tracers.forEach(tr => {
+      const tp = project3D(tr.x, tr.y, tr.z, cam);
+      if (tp) {
+        ctx.fillStyle = '#f87171';
+        ctx.beginPath();
+        ctx.arc(tp.sx, tp.sy, Math.max(2, 4 * tp.scale), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Draw Player Drone (Third-Person Realistic Delta Silhouette)
+    const dp = project3D(player.x, player.y, player.z, cam);
+    if (dp && gameState !== "GAMEOVER") {
+      ctx.save();
+      ctx.translate(dp.sx, dp.sy);
+      ctx.rotate(player.roll);
+
+      // Delta wings
+      ctx.fillStyle = spec.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.lineTo(58, 14);
+      ctx.lineTo(14, 18);
+      ctx.lineTo(0, 12);
+      ctx.lineTo(-14, 18);
+      ctx.lineTo(-58, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Wingtip stabilizers
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-58, 4, 4, 16);
+      ctx.fillRect(54, 4, 4, 16);
+
+      // Pusher propeller / jet exhaust
+      ctx.fillStyle = selectedDroneIdx === 2 ? '#f97316' : 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.arc(0, 16, selectedDroneIdx === 2 ? 7 : 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Draw Smoke & Spark Particles
+    particles.forEach(p => {
+      const pp = project3D(p.x, p.y, p.z, cam);
+      if (pp) {
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(pp.sx, pp.sy, Math.max(2, p.size * pp.scale * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    });
+
+    // Map World Coordinates to Ukraine Oblast
+    const normX = (player.x + WORLD_SIZE * 0.5) / WORLD_SIZE;
+    const normY = (player.z + WORLD_SIZE * 0.5) / WORLD_SIZE;
+    let currentOblast = "Київська";
+    for (let i = 0; i < OBLASTS.length; i++) {
+      if (pointInPoly(normX, normY, OBLASTS[i].pts)) {
+        currentOblast = OBLASTS[i].name;
+        break;
+      }
+    }
+
+    // Update HUD Text
+    document.getElementById('oblastLabel').textContent =
+      currentOblast === "А. Р. Крим" ? currentOblast : `${currentOblast} область`;
+    document.getElementById('altLabel').textContent = `Висота: ${Math.max(0, Math.round(player.y))} м`;
+    document.getElementById('speedVal').textContent = `${spec.speed} км/год`;
+    const hpEl = document.getElementById('hpVal');
+    const hpPct = Math.round((player.hp / player.maxHp) * 100);
+    hpEl.textContent = `${hpPct}%`;
+    hpEl.style.color = hpPct > 50 ? '#4ade80' : (hpPct > 25 ? '#facc15' : '#ef4444');
+    document.getElementById('distVal').textContent = `${player.distance.toFixed(1)} км`;
+
+    renderMinimap(normX, normY, currentOblast);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
